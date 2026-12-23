@@ -36,6 +36,8 @@ export interface OpenWorldDeps {
   gameStore: KeyStore;
   /** `?look=neon` is on: the world takes the neon palette (#1424). */
   neon: boolean;
+  /** `?view=fps` was on at the load: the world is drawn from the hero's eye. */
+  fps: boolean;
   reduced: () => boolean;
   /** The worn skins of the ship, once their maps are on (#1176). */
   skins: () => Promise<MarbleSkins>;
@@ -103,6 +105,7 @@ export function wireOpenWorld(deps: OpenWorldDeps): OpenWorldParts {
     (kinds) => firstNewLine(store, kinds), // Tally files the first town, gate, tower or biome reached, once per kind (#1315)
     (seed, cx, cy) => Int32Array.from(world_cairns(seed, cx, cy)), // the cairns of a chunk, so no open cell lies far from a landmark (#1533)
   );
+  mode.fps = deps.fps;
   mode.cue = deps.cue; // the step, the pickup and the time of day (#1570)
   document.getElementById('openworld-dungeon')!.addEventListener('click', () => mode.dungeon());
   const mapButton = document.getElementById('openworld-map-button')!;

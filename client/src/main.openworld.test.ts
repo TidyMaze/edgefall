@@ -62,6 +62,18 @@ describe('the Open world mode', () => {
     expect(hooks().__openworldEnemies!()).toEqual([[3, 0]]);
   });
 
+  it.each([
+    ['', false],
+    ['&view=fps', true],
+    ['&view=fps&software=on', false],
+  ])('draws from the eye with ?view=fps only, never on a software renderer (query %s)', async (query, eyed) => {
+    await boot(`?bot=off&openworld=7${query}`);
+    byId('openworld').click();
+    await settle();
+    const { eye } = (window as unknown as { __openworldCamera: () => { eye: number[] } }).__openworldCamera();
+    expect(eye[1]! < 5).toBe(eyed);
+  });
+
   it('the fresh hook opens the world again from the spawn, reads no save and unfolds the plate, so a spec can share one page (#1481)', async () => {
     const game = await boot('?bot=off&openworld=7');
     const fresh = (): Promise<void> => (window as unknown as { __openworldFresh: () => Promise<void> }).__openworldFresh();

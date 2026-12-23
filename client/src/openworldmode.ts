@@ -139,6 +139,8 @@ export class OpenWorldMode {
   /** The timer that keeps the hero alive for the room while the tab is hidden (#1371). */
   private keepalive: ReturnType<typeof setInterval> | null = null;
   private view: OpenWorldView | null = null;
+  /** `?view=fps` is on (docs/specs/openworld-fps.md): each world opened is drawn from the hero's eye. */
+  fps = false;
   private world: World | null = null;
   /** The seed of the world entered, the enemies as the pushes left them, and the pushes played so far. */
   private seed = 0;
@@ -356,7 +358,7 @@ export class OpenWorldMode {
     const fight = saved ? FightState.fromJSON(saved.fight) : new FightState();
     const ticked = this.wander();
     fight.setClock(seed, ticked); // the marbles stand where the clock has them from the first draw (#1511)
-    const view = new OpenWorldView(world, fight, skins);
+    const view = new OpenWorldView(world, fight, skins, this.fps && document.body.dataset.software !== 'on'); // a software renderer's ground is laid for the top view: the flag is ignored there
     view.setTime(saved?.time ?? 0, !this.reduced()); // an older save, or a new world, starts at the start of day (#1496)
     view.useFlatTops(this.lowTier()); // the low tier draws a ground cell no neighbour lies below as its top alone (#1234)
     view.cullGround(document.body.dataset.software === 'on'); // a software renderer lays the ground in view only (#1483)
@@ -956,6 +958,7 @@ export class OpenWorldMode {
   /** Zooms the Open world camera by `scale`: more than 1 further out, less than 1 closer (#976). While the map is open it zooms the map. */
   zoom(scale: number): void {
     if (this.mapShown) return this.worldMap!.zoom(scale);
+    if (this.view!.eyed) return; // no zoom from the eye: a wheel cuts no push animation
     this.view!.snap();
     this.view!.zoomBy(scale);
     this.dirty = true;

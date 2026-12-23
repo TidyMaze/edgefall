@@ -63,8 +63,8 @@ describe('the clock of the wandering marbles', () => {
 
 describe('a wild fight (#1511)', () => {
   /** A world with the hero put next to the marble that starts on `home`: the wipe closes, then the arena is there. */
-  async function met(options: Parameters<typeof boot>[1] = {}): Promise<Game> {
-    const game = await boot(`?openworld=${seed}`, options);
+  async function met(options: Parameters<typeof boot>[1] = {}, query = ''): Promise<Game> {
+    const game = await boot(`?openworld=${seed}${query}`, options);
     await openWorld(game);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     hooks().__openworldFixture({ hero: beside, troop: [] });
@@ -115,6 +115,17 @@ describe('a wild fight (#1511)', () => {
     expect(localStorage.getItem('ab-alone.wild')).toBe('');
     expect(wipe().hidden).toBe(true); // no new fight: the marble is next to the hero, but it is calm
     expect(data().openworldBeaten).toBe('0');
+  });
+
+  it('a fight entered from the first-person view comes back to it, the flag read once at the load', async () => {
+    const eyeY = () => (window as unknown as { __openworldCamera: () => { eye: number[] } }).__openworldCamera().eye[1]!;
+    await met({}, '&view=fps');
+    vi.advanceTimersByTime(1000);
+    vi.useRealTimers();
+    history.replaceState(null, '', './');
+    byId('wild-flee').click();
+    await settle();
+    expect(eyeY()).toBeLessThan(5);
   });
 
   it('F flees too, only while the fight is on and only outside a text field', async () => {

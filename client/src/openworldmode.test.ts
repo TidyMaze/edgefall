@@ -257,6 +257,17 @@ describe('the Open world mode', () => {
     expect(Number(body().openworldZoom)).toBeLessThan(maxZoomFor(1600 / 900));
   });
 
+  it('cuts no push animation on a wheel or a pinch from the eye, where the zoom does nothing', () => {
+    const m = mode();
+    m.fps = true;
+    m.enter(1, 800, 600);
+    const snap = vi.spyOn(OpenWorldView.prototype, 'snap');
+    m.zoom(2);
+    expect(snap).not.toHaveBeenCalled();
+    snap.mockRestore();
+    expect(body().openworldZoom).toBe('1');
+  });
+
   it('publishes nothing on a resize after the mode is left', () => {
     const m = mode();
     m.enter(1, 800, 600);

@@ -236,6 +236,7 @@ import { wipe } from './wildwipe';
 import { lazyChunk } from './modechunk';
 import { OpenWorldHandle } from './openworldhandle';
 import { twistOf } from './openworldtwist';
+import { fpsAsked } from './openworldeye';
 import type { PlaceKind } from './placetransition';
 import { BOARD_LOOKS } from './boardlook';
 import type { Phase } from './daynight';
@@ -761,6 +762,7 @@ if (plateNormal) {
 }
 
 const neonLook = neonLookOn(location.search); // the default look (#1424), `?look=terrace` for the old one: the circuit slab, colours and light; never stored
+const fps = fpsAsked(location.search); // ?view=fps: the Open world from the hero's eye, read once at the load
 if (neonLook) document.body.dataset.look = 'neon'; // the style sheet's own hooks for the look
 const neonTell = tellLook(neonLook); // the sizes of the bosses' tells: the look's thick ones, or the game's own
 const sceneRenderer = new SceneRenderer({
@@ -7471,6 +7473,7 @@ const openWorld = new OpenWorldHandle(async () =>
     store,
     gameStore,
     neon: neonLook,
+    fps,
     reduced: reducedMotion,
     // The marbles of the Open world wear the skins of the ship (#1176): the worn glass for the hero and the troop, the worn shell
     // for the enemies, once their maps are on.

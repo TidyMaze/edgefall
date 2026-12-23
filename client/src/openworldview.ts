@@ -10,6 +10,7 @@ import { axialTo3D, DIRECTIONS, type Axial } from './board';
 import { type Biome, CHUNK, cellAtPoint, chunkOf, neighbours, same, TROOP, type Terrain, type Tile, type World } from './openworld';
 import { bob, boatGeometry, boatMaterial, DRAFT, steer, type Wake } from './openworldboat';
 import { CameraLife, framingShift, Spring } from './openworldcamera';
+import { EYE_HIDES, EYE_REACH, eyeFog, poseEye } from './openworldeye';
 import { BIOME_DETAIL, EDGE_GAIN, edgeMaterial, gapFill, HEX_RADIUS, surfaceAmplitude, surfaceUniforms } from './openworldedge';
 import { FightState, type Pushed } from './openworldfight';
 import { RECRUIT_MAX } from './openworldrecruit';
@@ -988,6 +989,8 @@ export class OpenWorldView {
     private readonly fight: FightState = new FightState(),
     /** The skins of the ship the marbles wear (#1176); none draws the plain looks. */
     skins?: MarbleSkins,
+    /** Drawn from the hero's eye (docs/specs/openworld-fps.md), not from above. */
+    readonly eyed = false,
   ) {
     lifting = true; // a new view starts on the high tier (#1418)
     biomeAt = (q, r) => world.tile(q, r)?.biome; // each biome's relief (#1735)
@@ -1006,7 +1009,7 @@ export class OpenWorldView {
       Object.assign(this.stars.material, { depthTest: false });
       this.scene.add(this.stars);
       this.skyGlow = neonSkyGlow(18); // follows the camera like the stars, hidden until main.ts shows it
-      this.scene.add(this.skyGlow);
+      if (!eyed) this.scene.add(this.skyGlow); // its cylinder, added over the ground past its radius, would show as a band from the eye
     }
     this.scene.add(...this.landmarkLights);
     if (this.neon) this.scene.add(...this.accents); // hidden until main.ts's `driveAccents` shows them: the high tier on a GPU
@@ -1036,6 +1039,7 @@ export class OpenWorldView {
     this.hero = new THREE.Mesh(new THREE.SphereGeometry(MARBLE, 24, 16), neonHeroRim(neonMarbleRim('white', stripedMaterial(MARBLE_LOOK.hero, this.stripe, skins?.player, this.shine, this.whiteGlow), this.neon), this.neon)); // the hero's dark line (#1656)
     this.hero.name = 'hero';
     this.hero.castShadow = this.hero.receiveShadow = true;
+    this.hero.visible = !eyed; // the eye is inside it
     this.scene.add(this.hero);
     const marble = new THREE.SphereGeometry(MARBLE, 16, 12);
     this.troop = this.instances('troop', CAPACITY.troop, marble, neonMarbleRim('white', stripedMaterial(MARBLE_LOOK.troop, this.stripe, skins?.player, this.shine, this.whiteGlow), this.neon));
@@ -1169,6 +1173,7 @@ export class OpenWorldView {
    * the image. The chunks, the focus and the player's zoom are not touched. Returns whether the camera moved this call, the last one
    * included (it puts the base back exactly). */
   offsets(now: number): boolean {
+    if (this.eyed) return false; // a punch or a shake is uncomfortable at eye height
     if (this.life.at(now)) {
       const { life } = this;
       lookAtHero(this.camera, this.focus, this.drawnLevel * life.zoom, this.yawNow);
@@ -1216,11 +1221,16 @@ export class OpenWorldView {
     const { particles, sparks, sparkPose, sparkLook } = this;
     if (this.drawnLevel > ROLL_ZOOM) particles.clear();
     else if (reduced) particles.clear(true); // the fade of a broken prop stays (#1147)
-    else particles.step(now, this.hero.position, lowTier ? undefined : AMBIENT[this.world.tile(this.heroCell[0], this.heroCell[1])!.biome]);
+    else {
+      const ambient = lowTier ? undefined : AMBIENT[this.world.tile(this.heroCell[0], this.heroCell[1])!.biome];
+      // from the eye the motes pass close: a third of their size, or they read as hexagons in the sky
+      particles.step(now, this.hero.position, this.eyed && ambient ? { ...ambient, size: ambient.size / 3 } : ambient);
+    }
     let n = 0;
     for (let i = 0; i < particles.cap; i++) {
       if (!particles.pose(i, now, sparkLook)) continue;
       sparkPose.position.set(sparkLook.x, sparkLook.y, sparkLook.z);
+      if (this.eyed && sparkPose.position.distanceTo(this.camera.position) < EYE_HIDES.mote) continue;
       sparkPose.scale.setScalar(sparkLook.s * this.moteScale);
       sparkPose.updateMatrix();
       sparks.setMatrixAt(n, sparkPose.matrix);
@@ -1434,6 +1444,7 @@ export class OpenWorldView {
     drawnPose.position.set(x, y, z);
     drawnPose.quaternion.copy(q);
     drawnPose.scale.set(sx, sy, sx);
+    if (this.hidden(i)) drawnPose.scale.setScalar(0);
     drawnPose.updateMatrix();
     this.troop.setMatrixAt(i - 1, drawnPose.matrix);
     this.troop.instanceMatrix.needsUpdate = true;
@@ -1457,6 +1468,12 @@ export class OpenWorldView {
     return this.world.tile(q, r)?.terrain === 'water';
   }
 
+  /** Whether marble `i` is left out of the first-person view: the hero, whose place the eye takes, and a troop marble too close. */
+  private hidden(i: number): boolean {
+    const { x, y, z } = this.marbles[i]!.pose;
+    return this.eyed && (i === 0 || Math.hypot(x - this.camera.position.x, y - this.camera.position.y, z - this.camera.position.z) < EYE_HIDES.troop);
+  }
+
   /** Puts a boat under each drawn marble on water (#1441), in the order of the marbles: on the water, bobbing with its marble, turned to
    * the way the marble sails. A marble on land has none. */
   private sail(): void {
@@ -1466,7 +1483,7 @@ export class OpenWorldView {
       const { x, z } = this.marbles[i]!.pose;
       const wake = (this.wakes[i] ??= { x, z, yaw: 0 });
       steer(wake, x, z);
-      if (!this.afloat(i)) continue;
+      if (!this.afloat(i) || this.hidden(i)) continue;
       boatPose.position.set(x, topOf('water', 0, 0, 0) - DRAFT + bob(this.bobNow, i), z);
       boatPose.rotation.set(0, wake.yaw, 0);
       boatPose.updateMatrix();
@@ -1488,10 +1505,10 @@ export class OpenWorldView {
   follow(dt: number, instant: boolean): boolean {
     const { position } = this.hero;
     const [x, y, z] = this.follows;
-    const shift = this.framing();
+    const shift = this.eyed ? NO_SHIFT : this.framing();
     let moved = chase(x, position.x + shift.x, dt, instant);
-    moved = chase(y, position.y, dt, instant) || moved;
     moved = chase(z, position.z + shift.z, dt, instant) || moved;
+    moved = chase(y, this.eyed ? this.eyeHeight(x.x, z.x) : position.y, dt, instant) || moved;
     moved = chase(this.yawGap, 0, dt, instant) || moved;
     moved = chase(this.zoomNow, this.level, dt, instant) || moved;
     if (!moved) return false;
@@ -1499,6 +1516,12 @@ export class OpenWorldView {
     this.yawNow = wrapPi(this.yawGoal + this.yawGap.x);
     this.frame();
     return true;
+  }
+
+  /** The height the eye climbs to, over (`x`, `z`): the hero draws no hop for it, and it stays up until the focus has left a high
+   * cell, then eases down, so a step down a cliff is no drop. */
+  private eyeHeight(x: number, z: number): number {
+    return Math.max(this.standing(this.heroCell).y, this.rest(cellAtPoint(x, z)) ?? 0);
   }
 
   /** The tower the goal names (#1534), or `null` when none is left: the camera frames it on a narrow screen when it is near. */
@@ -1676,6 +1699,7 @@ export class OpenWorldView {
 
   /** Zooms the camera by `scale`, more than 1 further out and less than 1 closer, between the closest view and the widest. */
   zoomBy(scale: number): void {
+    if (this.eyed) return;
     this.level = Math.min(this.limit, Math.max(1, this.level * scale)); // the drawn zoom follows it (`follow`)
   }
 
@@ -1801,6 +1825,7 @@ export class OpenWorldView {
     if (this.stars) {
       // the neon sky with the clock (#1536): the stars come out at night, the horizon glows at dusk
       (this.stars.material as THREE.MeshBasicMaterial).color.setScalar(look.stars);
+      this.stars.visible = !this.eyed || look.stars > Math.max(air.r, air.g, air.b); // the top view never shows the sky, the eye would see dots darker than it
       ((this.skyGlow as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setScalar(look.horizon);
       // the motes shrink and fade to half at night: on the dark ground they read as snow (#1536 art)
       this.moteScale = 1 - MOTE_NIGHT_CUT * look.glow;
@@ -1830,16 +1855,42 @@ export class OpenWorldView {
     cam.updateProjectionMatrix();
   }
 
+  /** The camera at the eye over the focus, and the troop's marbles too close to it hidden, or shown again. */
+  private frameEye(): void {
+    const at = this.focus;
+    const [q, r] = cellAtPoint(at.x, at.z);
+    const tile = this.world.tile(q, r);
+    poseEye(this.camera, at, tile ? topOf(GROUND[tile.terrain], tile.height, q, r) : 0, this.yawNow);
+    for (let i = 1; i < this.shownMarbles(); i++) this.draw(i);
+    this.sail();
+  }
+
+  /** The top view's fog, from the footprint of the camera on the ground, and the ground radius it sees from `hero`, in cells. */
+  private fogFootprint(k: number, hero: Axial): number {
+    // The fog starts at the hero's depth and ends past the farthest corner of the footprint, which is the far horizon.
+    const corners = footprint(this.camera);
+    const view = new THREE.Vector3();
+    const depth = Math.max(...corners.map((p) => -view.copy(p).applyMatrix4(this.camera.matrixWorldInverse).z));
+    if (this.culling && (this.laidView.length === 0 || corners.some((c, i) => c.distanceTo(this.laidView[i]!) > VIEW_LAG))) {
+      this.laidView = corners.map((c) => c.clone());
+      this.drawnChunks = ''; // the screen moved past the margin: the ground is laid again for it
+    }
+    this.fog.near = CAMERA_DISTANCE * k;
+    this.fog.far = (this.neon ? NEON_FOG_BEYOND : FOG_BEYOND) * depth * fogScale(this.heroBiome); // the forest's fog closes in (#1739)
+    return Math.max(...corners.map((p) => hexDistance(cellAtPoint(p.x, p.z), hero)));
+  }
+
   /** Puts the camera at the zoom's distance from the hero, looking down at it, and the fog and the planes of the camera with
    * the zoom. The chunks loaded follow the ground the camera sees: rebuilt when the hero's chunk or the reach changes. */
   private frame(): void {
     const at = this.focus;
-    this.drawnLevel = this.fitZoom(at);
+    this.drawnLevel = this.eyed ? 1 : this.fitZoom(at);
     const k = this.drawnLevel;
     this.stripe.value = stripeStrength(k);
     this.surface.amplitude.value = surfaceAmplitude(this.surfaceOn, this.screen.width, k); // the land's bands fade out at a wide zoom (#1714)
     this.widen.value = gapFill(k);
-    lookAtHero(this.camera, at, k, this.yawNow);
+    if (this.eyed) this.frameEye();
+    else lookAtHero(this.camera, at, k, this.yawNow);
     const scale = Math.max(1, k);
     if (scale !== this.shadowScale) {
       this.shadowScale = scale;
@@ -1852,20 +1903,12 @@ export class OpenWorldView {
     this.heroXZ.value.set(at.x, at.z);
     this.accents.forEach((l, i) => l.position.set(at.x + (i ? 3 : -3), 2.5, at.z + (i ? -2 : 2)));
     this.lightLandmarks();
-    // The fog starts at the hero's depth and ends past the farthest corner of the footprint, which is the far horizon.
-    const corners = footprint(this.camera);
-    const view = new THREE.Vector3();
-    const depth = Math.max(...corners.map((p) => -view.copy(p).applyMatrix4(this.camera.matrixWorldInverse).z));
-    if (this.culling && (this.laidView.length === 0 || corners.some((c, i) => c.distanceTo(this.laidView[i]!) > VIEW_LAG))) {
-      this.laidView = corners.map((c) => c.clone());
-      this.drawnChunks = ''; // the screen moved past the margin: the ground is laid again for it
-    }
-    this.fog.near = CAMERA_DISTANCE * k;
-    this.fog.far = (this.neon ? NEON_FOG_BEYOND : FOG_BEYOND) * depth * fogScale(this.heroBiome); // the forest's fog closes in (#1739)
+    const hero = cellAtPoint(at.x, at.z);
+    let radius = (EYE_REACH - 1) * CHUNK; // from the eye the horizon has no end: a fixed reach, the fog inside it
+    if (this.eyed) Object.assign(this.fog, eyeFog(fogScale(this.heroBiome)));
+    else radius = this.fogFootprint(k, hero);
     this.camera.far = this.fog.far * 1.5; // the planes reach past the fog: no ground is clipped
     this.camera.updateProjectionMatrix();
-    const hero = cellAtPoint(at.x, at.z);
-    const radius = Math.max(...corners.map((p) => hexDistance(cellAtPoint(p.x, p.z), hero)));
     const reach = Math.min(MAX_REACH, reachFor(radius));
     // The centre is kept while the square still covers the hero's ball: a step across a chunk line then lays the props alone (#1046).
     // The detailed props' ball (HI_RADIUS) lies in the square too, so a step only moves props that are loaded (#1054).

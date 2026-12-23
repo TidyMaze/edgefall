@@ -26,8 +26,10 @@ The Open world of [openworld.md](openworld.md) seen from the hero's eye. Decisio
 - **Motion**: the eye follows the hero with the springs of the top view, so a step up a cliff is eased. The hop of a step is not drawn.
   The eye is never lower than 0.3 above the ground under it, so a climb never shows the inside of a column.
 - **No punch, no shake**, whatever the settings: they are uncomfortable at eye height.
-- **Hidden**: the hero, a troop marble closer than 1.5 units to the eye, the particles closer than 3 units.
-- **Stars**: drawn only when their colour is not black. By day the top view never shows the sky, here they would be black dots.
+- **Hidden**: the hero, a troop marble closer than 1.5 units to the eye, the boat of each of them, the particles closer than 3 units.
+- **Particles**: the ambient ones are drawn at a third of their size, or they read as hexagons in the sky.
+- **Stars**: drawn only when they are brighter than the sky. The top view never shows the sky, here they would be dots darker than it.
+- **Sky glow**: not drawn. Its cylinder of radius 18 would cut the ground in a visible band.
 - **Zoom**: the wheel, the pinch and the gamepad's triggers do nothing.
 
 ## 3. The ground
