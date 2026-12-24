@@ -12,6 +12,10 @@ test('?view=fps puts the eye low, up walks forward and the frame stays under 750
   expect(await triangles()).toBeLessThan(750_000);
   const eye = () => page.evaluate(() => (window as unknown as Hooks).__openworldCamera().eye);
   const start = await eye();
+  if (await page.evaluate(() => document.body.dataset.software === 'on')) {
+    expect(start[1]).toBeGreaterThan(10); // no GPU, as on CI: the flag is ignored, the top view stays
+    return;
+  }
   expect(start[1]).toBeLessThan(5);
   await page.keyboard.down('ArrowUp');
   await expect.poll(async () => (await eye())[2]).toBeLessThan(start[2] - 1); // forward is -z at the first yaw
